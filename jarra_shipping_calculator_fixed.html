@@ -1,0 +1,141 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARRA Shipping Calculator</title>
+<style>
+  body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: linear-gradient(to bottom right, #e6e9f0, #eef1f5); margin:0; display:flex; flex-direction:column; align-items:center; padding:20px; }
+  header { background:#1f3c88; color:#fff; width:100%; text-align:center; font-size:32px; padding:25px; border-radius:12px; box-shadow:0 8px 20px rgba(0,0,0,0.2); margin-bottom:20px; }
+  .calculator { background:#fff; padding:25px; border-radius:15px; width:100%; max-width:450px; box-shadow:0 8px 25px rgba(0,0,0,0.2); display:flex; flex-direction:column; gap:15px; transition: all 0.3s ease; }
+  .calculator:hover { transform: translateY(-5px); }
+  label { font-weight:600; margin-left:5%; }
+  select, input { padding:12px; border-radius:8px; border:1px solid #ccc; width:90%; margin:0 auto; font-size:16px; transition: all 0.3s ease; }
+  select:focus, input:focus { outline:none; border-color:#1f3c88; box-shadow:0 0 10px rgba(31,60,136,0.3); }
+  button { padding:14px; font-size:18px; border-radius:10px; border:none; cursor:pointer; transition: all 0.3s ease; font-weight:bold; }
+  #calculateBtn { background:#1f3c88; color:#fff; }
+  #calculateBtn:hover { background:#0e2466; }
+  #resetBtn { background:#ccc; color:#333; }
+  #resetBtn:hover { background:#aaa; }
+  .result { background:#f0f4ff; padding:15px; border-radius:10px; font-size:18px; font-weight:600; text-align:center; min-height:60px; transition: all 0.5s ease; }
+  @media(max-width:500px){ header{font-size:26px; padding:20px;} select,input,button{font-size:16px; padding:10px;} }
+</style>
+</head>
+<body>
+
+<header>JARRA Shipping</header>
+
+<div class="calculator">
+  <label for="fromAirport">From Airport:</label>
+  <select id="fromAirport"></select>
+
+  <label for="toAirport">To Airport:</label>
+  <select id="toAirport"></select>
+
+  <label for="weight">Package Weight (kg):</label>
+  <input type="number" id="weight" placeholder="Enter weight" min="1">
+
+  <label for="currency">Select Currency:</label>
+  <select id="currency">
+    <option value="USD">USD</option>
+    <option value="ETB">ETB</option>
+    <option value="EUR">EUR</option>
+  </select>
+
+  <div style="display:flex; gap:10px; justify-content:center;">
+    <button id="calculateBtn" onclick="calculatePrice()">Calculate</button>
+    <button id="resetBtn" onclick="resetForm()">Reset</button>
+  </div>
+
+  <div class="result" id="result"></div>
+</div>
+
+<script>
+let exchangeRates={};
+const airports={
+"ADD":{name:"Addis Ababa",lat:8.9779,lon:38.7993},
+"DXB":{name:"Dubai",lat:25.2532,lon:55.3657},
+"FRA":{name:"Frankfurt",lat:50.0379,lon:8.5622},
+"PVG":{name:"Shanghai",lat:31.1443,lon:121.8083},
+"LHR":{name:"London Heathrow",lat:51.47,lon:-0.4543},
+"JFK":{name:"New York JFK",lat:40.6413,lon:-73.7781},
+"NRT":{name:"Tokyo Narita",lat:35.772,lon:140.3929},
+"SYD":{name:"Sydney",lat:-33.9399,lon:151.1753},
+"CDG":{name:"Paris CDG",lat:49.0097,lon:2.5479},
+"CPT":{name:"Cape Town",lat:-33.9706,lon:18.6021}
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+    const fromSelect=document.getElementById('fromAirport');
+    const toSelect=document.getElementById('toAirport');
+    for(const code in airports){
+        const optionFrom=document.createElement('option');
+        optionFrom.value=code;
+        optionFrom.text=`${airports[code].name} (${code})`;
+        fromSelect.add(optionFrom);
+
+        const optionTo=document.createElement('option');
+        optionTo.value=code;
+        optionTo.text=`${airports[code].name} (${code})`;
+        toSelect.add(optionTo);
+    }
+});
+
+const ratePerKm=0.1;
+const ratePerKg=5;
+
+async function loadRates(){
+    try{
+        const res=await fetch("https://api.exchangerate.host/latest?base=USD");
+        const data=await res.json();
+        exchangeRates=data.rates;
+    }catch(e){alert("Error loading exchange rates.");}
+}
+
+function haversineDistance(c1,c2){
+    const R=6371; const toRad=x=>x*Math.PI/180;
+    const dLat=toRad(c2.lat-c1.lat); const dLon=toRad(c2.lon-c1.lon);
+    const a=Math.sin(dLat/2)**2+Math.cos(toRad(c1.lat))*Math.cos(toRad(c2.lat))*Math.sin(dLon/2)**2;
+    return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+async function calculatePrice(){
+    if(Object.keys(exchangeRates).length===0) await loadRates();
+    const from=document.getElementById('fromAirport').value;
+    const to=document.getElementById('toAirport').value;
+    const weight=parseFloat(document.getElementById('weight').value);
+    const currency=document.getElementById('currency').value;
+    const resultBox=document.getElementById('result');
+    if(!from||!to||!weight||weight<=0){ resultBox.innerHTML="⚠️ Please select airports and enter valid weight."; return; }
+    if(from===to){ resultBox.innerHTML="⚠️ Origin and destination cannot be the same."; return; }
+
+    const distance=haversineDistance(airports[from],airports[to]);
+    const distanceCost=distance*ratePerKm;
+    const weightCost=weight*ratePerKg;
+    const totalUSD=distanceCost+weightCost;
+    const rate=exchangeRates[currency]||1;
+    const converted=totalUSD*rate;
+    const days=Math.ceil(distance/800);
+
+    resultBox.innerHTML=`Route: ${airports[from].name} → ${airports[to].name}<br>
+    Distance: ${distance.toFixed(0)} km<br>
+    Distance Cost: ${(distanceCost*rate).toFixed(2)} ${currency} <br>
+    Weight Cost: ${(weightCost*rate).toFixed(2)} ${currency} <br>
+    <strong>Total: ${converted.toFixed(2)} ${currency}</strong><br>
+    Estimated Shipping Time: ${days} day(s)`;
+}
+
+function resetForm(){
+    document.getElementById('fromAirport').selectedIndex=0;
+    document.getElementById('toAirport').selectedIndex=0;
+    document.getElementById('weight').value='';
+    document.getElementById('currency').value='USD';
+    document.getElementById('result').innerHTML='';
+}
+
+loadRates();
+</script>
+
+</body>
+</html>
